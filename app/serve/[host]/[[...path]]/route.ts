@@ -209,10 +209,7 @@ async function handleGet(request: NextRequest, params: Params["params"]) {
     serveKey: serveKey(),
   })
   if (!file) return notFoundPage()
-  if (file.notFound && !file.url) return notFoundPage()
-
-  const upstream = await fetch(file.url!)
-  if (!upstream.ok) {
+  if (file.notFound && !file.url && file.inlineContent === undefined) {
     return notFoundPage()
   }
 
@@ -228,13 +225,28 @@ async function handleGet(request: NextRequest, params: Params["params"]) {
         ? "public, max-age=0, s-maxage=60, stale-while-revalidate=300"
         : "private, no-store",
   })
-  const length = upstream.headers.get("content-length")
-  if (length) headers.set("Content-Length", length)
 
-  return new NextResponse(upstream.body, {
-    status: file.notFound ? 404 : 200,
-    headers,
-  })
+  if (file.url) {
+    const upstream = await fetch(file.url)
+    if (upstream.ok) {
+      const length = upstream.headers.get("content-length")
+      if (length) headers.set("Content-Length", length)
+      return new NextResponse(upstream.body, {
+        status: file.notFound ? 404 : 200,
+        headers,
+      })
+    }
+  }
+
+  // Text files keep a Convex copy for editing; fall back when R2 is stale.
+  if (file.inlineContent !== undefined) {
+    return new NextResponse(file.inlineContent, {
+      status: file.notFound ? 404 : 200,
+      headers,
+    })
+  }
+
+  return notFoundPage()
 }
 
 // Site password submission.

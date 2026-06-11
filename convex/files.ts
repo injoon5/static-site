@@ -7,7 +7,7 @@ import {
 } from "./_generated/server"
 import { internal } from "./_generated/api"
 import { contentTypeFor, isTextPath, validateFilePath } from "../lib/site-shared"
-import { r2 } from "./r2"
+import { storeInR2 } from "./r2"
 import { requireOwner } from "./sites"
 
 export const list = query({
@@ -236,9 +236,32 @@ export const publishToR2 = internalAction({
     if (!file || file.content === undefined) {
       return
     }
-    await r2.store(ctx, new TextEncoder().encode(file.content), {
+    await storeInR2(ctx, new TextEncoder().encode(file.content), {
       key: file.r2Key,
       type: file.contentType,
     })
+  },
+})
+
+export const listTextFileIds = internalQuery({
+  args: { siteId: v.id("sites") },
+  handler: async (ctx, { siteId }) => {
+    const files = await ctx.db
+      .query("files")
+      .withIndex("by_site_path", (q) => q.eq("siteId", siteId))
+      .collect()
+    return files
+      .filter((file) => file.content !== undefined)
+      .map((file) => file._id)
+  },
+})
+
+export const republishSite = internalAction({
+  args: { siteId: v.id("sites") },
+  handler: async (ctx, { siteId }) => {
+    const fileIds = await ctx.runQuery(internal.files.listTextFileIds, { siteId })
+    for (const fileId of fileIds) {
+      await ctx.runAction(internal.files.publishToR2, { fileId })
+    }
   },
 })

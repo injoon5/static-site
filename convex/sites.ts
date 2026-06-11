@@ -13,7 +13,7 @@ import {
 import { internal } from "./_generated/api"
 import type { Doc } from "./_generated/dataModel"
 import { contentTypeFor, validateSlug } from "../lib/site-shared"
-import { r2 } from "./r2"
+import { deleteR2Object } from "./r2"
 
 export async function requireOwner(ctx: QueryCtx | MutationCtx) {
   const userId = await getAuthUserId(ctx)
@@ -218,7 +218,7 @@ export const deleteR2Objects = internalAction({
   args: { keys: v.array(v.string()) },
   handler: async (ctx, { keys }) => {
     for (const key of keys) {
-      await r2.deleteObject(ctx, key)
+      await deleteR2Object(ctx, key)
     }
   },
 })

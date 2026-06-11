@@ -21,16 +21,6 @@ import type {
   FunctionReference,
 } from "convex/server";
 
-import type { ComponentApi } from "@convex-dev/r2/_generated/component.js";
-
-/**
- * A utility for referencing Convex functions in your app's API.
- *
- * Usage:
- * ```js
- * const myFunctionReference = api.myModule.myFunction;
- * ```
- */
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   files: typeof files;
@@ -67,5 +57,5 @@ export declare const internal: FilterApi<
 >;
 
 export declare const components: {
-  r2: ComponentApi<"r2">;
+  r2: import("@convex-dev/r2/_generated/component.js").ComponentApi<"r2">;
 };

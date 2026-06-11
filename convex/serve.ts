@@ -84,12 +84,14 @@ export const fileForPath = query({
         notFound: true as const,
         url: await r2.getUrl(file.r2Key, { expiresIn: 300 }),
         contentType: file.contentType,
+        inlineContent: file.content,
       }
     }
     return {
       notFound: false as const,
       url: await r2.getUrl(file.r2Key, { expiresIn: 300 }),
       contentType: file.contentType,
+      inlineContent: file.content,
     }
   },
 })
