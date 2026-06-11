@@ -3,22 +3,13 @@
 import { useUploadFile } from "@convex-dev/r2/react"
 import { useMutation, useQuery } from "convex/react"
 import { ConvexError } from "convex/values"
-import {
-  ArrowLeft,
-  Eye,
-  EyeOff,
-  FileCode,
-  FileIcon,
-  FolderOpen,
-  MoreHorizontal,
-  Plus,
-  Upload,
-} from "lucide-react"
+import { ArrowLeft, Eye, EyeOff, FolderOpen, Plus, Upload } from "lucide-react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 import { use, useMemo, useRef, useState } from "react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { SiteFileTree } from "@/components/site-file-tree"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -28,13 +19,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -49,14 +33,17 @@ import { siteUrl } from "@/lib/hosts"
 import { isTextPath, monacoLanguageFor } from "@/lib/site-shared"
 import { cn } from "@/lib/utils"
 
-const MonacoEditor = dynamic(() => import("@monaco-editor/react"), {
-  ssr: false,
-  loading: () => (
-    <div className="text-muted-foreground flex h-full items-center justify-center text-sm">
-      Loading editor…
-    </div>
-  ),
-})
+const CodeEditor = dynamic(
+  () => import("@/components/code-editor").then((m) => m.CodeEditor),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="text-muted-foreground flex h-full items-center justify-center text-sm">
+        Loading editor…
+      </div>
+    ),
+  }
+)
 
 type FileEntry = {
   _id: Id<"files">
@@ -69,75 +56,6 @@ type FileEntry = {
 }
 
 type SaveState = "saved" | "saving" | "error"
-
-function FileList({
-  files,
-  selectedId,
-  onSelect,
-  onRename,
-  onDelete,
-}: {
-  files: FileEntry[]
-  selectedId: Id<"files"> | null
-  onSelect: (id: Id<"files">) => void
-  onRename: (file: FileEntry) => void
-  onDelete: (file: FileEntry) => void
-}) {
-  return (
-    <div className="flex flex-col gap-0.5 p-2">
-      {files.map((file) => (
-        <div
-          key={file._id}
-          className={cn(
-            "group flex items-center gap-1 rounded-md",
-            selectedId === file._id ? "bg-muted" : "hover:bg-muted/50"
-          )}
-        >
-          <button
-            type="button"
-            onClick={() => onSelect(file._id)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-sm"
-          >
-            {file.isText ? (
-              <FileCode className="text-muted-foreground size-3.5 shrink-0" />
-            ) : (
-              <FileIcon className="text-muted-foreground size-3.5 shrink-0" />
-            )}
-            <span className="truncate">{file.path}</span>
-          </button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="opacity-0 group-hover:opacity-100 data-popup-open:opacity-100"
-                />
-              }
-            >
-              <MoreHorizontal data-slot="icon" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onClick={() => onRename(file)}>
-                Rename
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => onDelete(file)}
-              >
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      ))}
-      {files.length === 0 && (
-        <p className="text-muted-foreground px-2 py-1 text-sm">No files.</p>
-      )}
-    </div>
-  )
-}
 
 // Naive local-reference inlining so the sandboxed preview can render
 // css/js without a server round-trip.
@@ -192,13 +110,11 @@ export default function EditorPage({
   const [showPreview, setShowPreview] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
   const [dialog, setDialog] = useState<
-    | { kind: "new" }
-    | { kind: "rename"; file: FileEntry }
-    | { kind: "delete"; file: FileEntry }
-    | null
+    { kind: "new" } | { kind: "delete"; file: FileEntry } | null
   >(null)
   const [dialogPath, setDialogPath] = useState("")
   const [dialogError, setDialogError] = useState<string | null>(null)
+  const [renameError, setRenameError] = useState<string | null>(null)
   const [visibilityError, setVisibilityError] = useState<string | null>(null)
 
   // Local edits not yet confirmed by the server; overlaid on the server
@@ -214,6 +130,17 @@ export default function EditorPage({
       : (files?.find((f) => f.path === "index.html") ?? files?.[0])?._id ?? null
   const selectedFile =
     files?.find((f) => f._id === effectiveSelectedId) ?? null
+
+  const pathToFile = useMemo(() => {
+    const map = new Map<string, FileEntry>()
+    for (const file of files ?? []) map.set(file.path, file)
+    return map
+  }, [files])
+
+  const filePaths = useMemo(
+    () => (files ?? []).map((file) => file.path),
+    [files]
+  )
 
   function handleChange(value: string | undefined) {
     if (value === undefined || !selectedFile) return
@@ -243,15 +170,6 @@ export default function EditorPage({
       if (dialog.kind === "new") {
         const fileId = await createFile({ siteId, path: dialogPath })
         setSelectedId(fileId)
-      } else if (dialog.kind === "rename") {
-        await renameFile({ fileId: dialog.file._id, path: dialogPath })
-        setDrafts((prev) => {
-          const next = new Map(prev)
-          const content = next.get(dialog.file.path)
-          next.delete(dialog.file.path)
-          if (content !== undefined) next.set(dialogPath, content)
-          return next
-        })
       }
       setDialog(null)
       setDialogPath("")
@@ -303,23 +221,47 @@ export default function EditorPage({
   }
 
   const filePanel = files ? (
-    <FileList
-      files={files}
-      selectedId={effectiveSelectedId}
-      onSelect={(fid) => {
-        setSelectedId(fid)
-        setFilesOpen(false)
-      }}
-      onRename={(file) => {
-        setDialog({ kind: "rename", file })
-        setDialogPath(file.path)
-        setDialogError(null)
-      }}
-      onDelete={(file) => {
-        setDialog({ kind: "delete", file })
-        setDialogError(null)
-      }}
-    />
+    filePaths.length > 0 ? (
+      <SiteFileTree
+        paths={filePaths}
+        selectedPath={selectedFile?.path ?? null}
+        onSelectPath={(path) => {
+          const file = pathToFile.get(path)
+          if (!file) return
+          setSelectedId(file._id)
+          setFilesOpen(false)
+        }}
+        onRename={async (sourcePath, destinationPath) => {
+          const file = pathToFile.get(sourcePath)
+          if (!file) return
+          setRenameError(null)
+          try {
+            await renameFile({ fileId: file._id, path: destinationPath })
+            setDrafts((prev) => {
+              const next = new Map(prev)
+              const content = next.get(sourcePath)
+              next.delete(sourcePath)
+              if (content !== undefined) next.set(destinationPath, content)
+              return next
+            })
+          } catch (err) {
+            setRenameError(
+              err instanceof ConvexError ? (err.data as string) : "Rename failed"
+            )
+          }
+        }}
+        onRenameError={setRenameError}
+        onDelete={(path) => {
+          const file = pathToFile.get(path)
+          if (!file) return
+          setDialog({ kind: "delete", file })
+          setDialogError(null)
+        }}
+        className="p-1"
+      />
+    ) : (
+      <p className="text-muted-foreground px-2 py-1 text-sm">No files.</p>
+    )
   ) : (
     <p className="text-muted-foreground p-4 text-sm">Loading…</p>
   )
@@ -449,9 +391,9 @@ export default function EditorPage({
         )}
       </header>
 
-      {visibilityError && (
+      {(visibilityError || renameError) && (
         <p className="text-destructive border-b px-4 py-1.5 text-xs">
-          {visibilityError}
+          {visibilityError ?? renameError}
         </p>
       )}
 
@@ -492,7 +434,7 @@ export default function EditorPage({
           )}
         >
           {selectedFile && selectedFile.isText ? (
-            <MonacoEditor
+            <CodeEditor
               key={selectedFile._id}
               height="100%"
               language={monacoLanguageFor(selectedFile.path)}
@@ -581,12 +523,10 @@ export default function EditorPage({
                 </Button>
               </DialogFooter>
             </>
-          ) : dialog ? (
+          ) : dialog?.kind === "new" ? (
             <form onSubmit={handleDialogSubmit}>
               <DialogHeader>
-                <DialogTitle>
-                  {dialog.kind === "new" ? "New file" : "Rename file"}
-                </DialogTitle>
+                <DialogTitle>New file</DialogTitle>
                 <DialogDescription>
                   Use relative paths like <code>css/style.css</code>.
                 </DialogDescription>
@@ -600,7 +540,7 @@ export default function EditorPage({
                   placeholder="about.html"
                   autoFocus
                 />
-                {dialogPath && dialog.kind === "new" && !isTextPath(dialogPath) && (
+                {dialogPath && !isTextPath(dialogPath) && (
                   <p className="text-muted-foreground text-xs">
                     Not a text extension — use Upload for binary assets.
                   </p>
@@ -611,7 +551,7 @@ export default function EditorPage({
               </div>
               <DialogFooter>
                 <Button type="submit" disabled={!dialogPath}>
-                  {dialog.kind === "new" ? "Create" : "Rename"}
+                  Create
                 </Button>
               </DialogFooter>
             </form>
